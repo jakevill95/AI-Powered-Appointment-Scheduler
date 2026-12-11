@@ -1,0 +1,112 @@
+
+@page "/provider-dashboard"
+@using System.Net.Http.Json
+@using AppointmentScheduler.Client.Services
+@inject HttpClient Http
+@inject AuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Provider Dashboard</PageTitle>
+
+<div class="container mt-4">
+    <h2>Provider Dashboard</h2>
+    <p class="text-muted">
+        Welcome, @AuthService.FullName
+    </p>
+
+    <button class="btn btn-outline-danger mb-3"
+            @onclick="Logout">
+        Logout
+    </button>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert alert-info">@message</div>
+    }
+
+    @if (isLoading)
+    {
+        <p>Loading your appointments...</p>
+    }
+    else if (appointments.Count == 0)
+    {
+        <div class="alert alert-info">
+            You currently have no assigned appointments.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped">
+                <thead>
+                    <tr>
+                        <th>Client</th>
+                        <th>Appointment Type</th>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var appointment in appointments)
+                    {
+                        <tr>
+                            <td>@appointment.ClientName</td>
+                            <td>@appointment.AppointmentType</td>
+                            <td>@appointment.AppointmentDate.ToString("MMM dd, yyyy")</td>
+                            <td>@appointment.StartTime - @appointment.EndTime</td>
+                            <td>@appointment.Status</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<ProviderAppointment> appointments = new();
+    private bool isLoading = true;
+    private string message = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthService.Role != "Provider")
+        {
+            AuthService.Logout();
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+
+        try
+        {
+            appointments = await Http.GetFromJsonAsync<List<ProviderAppointment>>(
+                "api/appointment/provider-appointments") ?? new();
+        }
+        catch
+        {
+            message = "Unable to load your appointments.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void Logout()
+    {
+        AuthService.Logout();
+        Navigation.NavigateTo("/login", true);
+    }
+
+    public class ProviderAppointment
+    {
+        public int AppointmentId { get; set; }
+        public string ClientName { get; set; } = "";
+        public string AppointmentType { get; set; } = "";
+        public DateTime AppointmentDate { get; set; }
+        public string StartTime { get; set; } = "";
+        public string EndTime { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+}

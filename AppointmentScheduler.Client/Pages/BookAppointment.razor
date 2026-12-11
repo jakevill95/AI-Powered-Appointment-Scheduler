@@ -1,0 +1,381 @@
+
+@page "/book-appointment"
+@using System.Net.Http.Json
+@using System.ComponentModel.DataAnnotations
+@using AppointmentScheduler.Client.Services
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject AuthService AuthService
+
+<PageTitle>Book Appointment</PageTitle>
+
+<div class="container p-4">
+    <div class="card shadow-sm p-4 mx-auto" style="max-width: 650px;">
+
+        <h2 class="mb-2">Book an Appointment</h2>
+        <p class="text-muted">
+            Select your preferred provider, service, date, and time.
+        </p>
+
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <div class="alert @(isSuccess ? "alert-success" : "alert-danger")">
+                @message
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <p>Loading providers and appointment types...</p>
+        }
+        else
+        {
+            <EditForm Model="booking" OnValidSubmit="SubmitBooking">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label">Select Provider</label>
+                    <InputSelect class="form-select" @bind-Value="booking.ProviderId">
+                        <option value="0">-- Select Provider --</option>
+                        @foreach (var provider in providers)
+                        {
+                            <option value="@provider.ProviderId">
+                                @provider.ProviderName - @provider.Specialization
+                            </option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="@(() => booking.ProviderId)" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Appointment Type</label>
+                    <InputSelect class="form-select" @bind-Value="booking.AppointmentTypeId">
+                        <option value="0">-- Select Appointment Type --</option>
+                        @foreach (var type in appointmentTypes)
+                        {
+                            <option value="@type.AppointmentTypeId">
+                                @type.TypeName (@type.DurationMinutes minutes)
+                            </option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="@(() => booking.AppointmentTypeId)" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Appointment Date</label>
+                    <InputDate class="form-control" @bind-Value="booking.AppointmentDate" />
+                </div>
+                <div class="mb-3">
+    <button type="button"
+            class="btn btn-outline-primary w-100"
+            @onclick="FindAvailableSlots"
+            disabled="@isFindingSlots">
+        @(isFindingSlots ? "Finding Available Slots..." : "Find Available Slots")
+    </button>
+</div>
+
+@if (availableSlots.Count > 0)
+{
+    <div class="alert alert-info">
+        <strong>Available Appointment Times</strong>
+
+        @foreach (var slot in availableSlots)
+        {
+            <button type="button"
+                    class="btn btn-outline-primary btn-sm m-1"
+                    @onclick="() => SelectSlot(slot)">
+                @slot.StartTime.Substring(0, 5) - @slot.EndTime.Substring(0, 5)
+            </button>
+        }
+    </div>
+}
+@if (availableSlots.Count > 0)
+{
+    <button type="button"
+            class="btn btn-success w-100 mb-3"
+            @onclick="GetAIRecommendations"
+            disabled="@isGettingAI">
+        @(isGettingAI ? "Generating AI Recommendations..." : "Get AI Recommendations")
+    </button>
+}
+
+@if (!string.IsNullOrWhiteSpace(aiRecommendation))
+{
+    <div class="alert alert-success">
+        <h5>AI Appointment Recommendations</h5>
+        <p style="white-space: pre-line">@aiRecommendation</p>
+    </div>
+}
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Start Time</label>
+                        <InputText type="time" class="form-control"
+                                   @bind-Value="booking.StartTime" />
+                    </div>
+
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">End Time</label>
+                        <InputText type="time" class="form-control"
+                                   @bind-Value="booking.EndTime" />
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100"
+                        disabled="@isSubmitting">
+                    @(isSubmitting ? "Submitting..." : "Confirm Appointment")
+                </button>
+            </EditForm>
+        }
+
+        <button class="btn btn-outline-secondary w-100 mt-3"
+                @onclick="GoBack">
+            Back to Dashboard
+        </button>
+    </div>
+</div>
+
+@code {
+    private List<ProviderOption> providers = new();
+    private List<AppointmentTypeOption> appointmentTypes = new();
+
+    private BookingModel booking = new()
+    {
+        AppointmentDate = DateTime.Today.AddDays(1),
+        StartTime = "09:00",
+        EndTime = "09:30"
+    };
+
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private bool isFindingSlots;
+    private List<AvailableSlot> availableSlots = new();
+    private bool isGettingAI;
+    private string aiRecommendation = string.Empty;
+    private bool isSuccess;
+    private string message = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrWhiteSpace(AuthService.Token))
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        try
+        {
+            providers = await Http.GetFromJsonAsync<List<ProviderOption>>(
+                "api/provider") ?? new();
+
+            appointmentTypes = await Http.GetFromJsonAsync<List<AppointmentTypeOption>>(
+                "api/appointmenttype") ?? new();
+        }
+        catch
+        {
+            message = "Unable to load providers or appointment types. Please check the API.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+        private async Task FindAvailableSlots()
+{
+    availableSlots.Clear();
+    message = string.Empty;
+
+    if (booking.ProviderId <= 0 || booking.AppointmentTypeId <= 0)
+    {
+        message = "Please select a provider and appointment type.";
+        isSuccess = false;
+        return;
+    }
+
+    isFindingSlots = true;
+
+    try
+    {
+        var url = $"api/appointment/suggestions?providerId={booking.ProviderId}" +
+                  $"&appointmentTypeId={booking.AppointmentTypeId}" +
+                  $"&date={booking.AppointmentDate:yyyy-MM-dd}";
+
+        availableSlots = await Http.GetFromJsonAsync<List<AvailableSlot>>(url)
+                         ?? new();
+    }
+    catch
+    {
+        message = "Unable to find available appointment slots.";
+        isSuccess = false;
+    }
+    finally
+    {
+        isFindingSlots = false;
+    }
+
+    if (availableSlots.Count == 0)
+    {
+        message = "No available appointment slots found for this date.";
+        isSuccess = false;
+    }
+    }
+
+    private void SelectSlot(AvailableSlot slot)
+    {
+    booking.StartTime = slot.StartTime.Substring(0, 5);
+    booking.EndTime = slot.EndTime.Substring(0, 5);
+    message = "Available time selected. You can now confirm your appointment.";
+    isSuccess = true;
+    }
+
+private async Task GetAIRecommendations()
+{
+    if (availableSlots.Count == 0)
+        return;
+
+    isGettingAI = true;
+    aiRecommendation = string.Empty;
+
+    try
+    {
+        var provider = providers.FirstOrDefault(
+            p => p.ProviderId == booking.ProviderId);
+
+        var appointmentType = appointmentTypes.FirstOrDefault(
+            t => t.AppointmentTypeId == booking.AppointmentTypeId);
+
+        var request = new
+        {
+            ProviderName = provider?.ProviderName ?? "Selected Provider",
+            ProviderId = booking.ProviderId,
+            AppointmentType = appointmentType?.TypeName ?? "Consultation",
+            AppointmentDate = booking.AppointmentDate,
+            AvailableSlots = availableSlots.Select(s =>
+                $"{s.StartTime.Substring(0, 5)} - {s.EndTime.Substring(0, 5)}"
+            ).ToList()
+        };
+
+        var response = await Http.PostAsJsonAsync(
+            "api/AI/recommendations", request);
+
+        if (response.IsSuccessStatusCode)
+        {
+            var result = await response.Content
+                .ReadFromJsonAsync<AIRecommendationResponse>();
+
+            aiRecommendation = result?.Recommendation
+                ?? "No recommendation was returned.";
+        }
+        else
+        {
+            aiRecommendation = await response.Content.ReadAsStringAsync();
+        }
+    }
+    catch
+    {
+        aiRecommendation = "Unable to connect to the AI service.";
+    }
+    finally
+    {
+        isGettingAI = false;
+    }
+}
+
+    private async Task SubmitBooking()
+    {
+        isSubmitting = true;
+        message = string.Empty;
+
+        try
+        {
+            if (!TimeSpan.TryParse(booking.StartTime, out var start) ||
+                !TimeSpan.TryParse(booking.EndTime, out var end) ||
+                end <= start)
+            {
+                message = "Please enter a valid start and end time.";
+                return;
+            }
+
+            var request = new
+            {
+                ProviderId = booking.ProviderId,
+                AppointmentTypeId = booking.AppointmentTypeId,
+                AppointmentDate = booking.AppointmentDate,
+                StartTime = start,
+                EndTime = end
+            };
+
+            var response = await Http.PostAsJsonAsync(
+                "api/appointment", request);
+
+            if (response.IsSuccessStatusCode)
+            {
+                isSuccess = true;
+                message = "Appointment request submitted successfully!";
+                await Task.Delay(1200);
+                Navigation.NavigateTo("/");
+            }
+            else
+            {
+                isSuccess = false;
+                message = await response.Content.ReadAsStringAsync();
+            }
+        }
+        catch
+        {
+            isSuccess = false;
+            message = "Unable to submit appointment. Please try again.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/");
+    }
+
+
+public class BookingModel
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a provider.")]
+    public int ProviderId { get; set; }
+
+    [Range(1, int.MaxValue, ErrorMessage = "Please select an appointment type.")]
+    public int AppointmentTypeId { get; set; }
+
+    public DateTime AppointmentDate { get; set; }
+
+    public string StartTime { get; set; } = "09:00";
+
+    public string EndTime { get; set; } = "09:30";
+}
+
+public class ProviderOption
+{
+    public int ProviderId { get; set; }
+    public string ProviderName { get; set; } = string.Empty;
+    public string Specialization { get; set; } = string.Empty;
+}
+
+public class AppointmentTypeOption
+{
+    public int AppointmentTypeId { get; set; }
+    public string TypeName { get; set; } = string.Empty;
+    public int DurationMinutes { get; set; }
+}
+
+public class AvailableSlot
+{
+    public string StartTime { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+}
+
+public class AIRecommendationResponse
+{
+    public string Recommendation { get; set; } = string.Empty;
+}
+}

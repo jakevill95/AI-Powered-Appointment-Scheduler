@@ -1,0 +1,196 @@
+
+@page "/admin-appointments"
+@using System.Net.Http.Json
+@using AppointmentScheduler.Client.Services
+@inject HttpClient Http
+@inject AuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Admin - Manage Appointments</PageTitle>
+
+<div class="container mt-4">
+    <h2>Admin Dashboard</h2>
+    <p class="text-muted">Manage and review appointment requests.</p>
+
+    <button class="btn btn-outline-danger mb-3"
+            @onclick="Logout">
+        Logout
+    </button>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert alert-info">@message</div>
+    }
+
+    @if (isLoading)
+    {
+        <p>Loading appointments...</p>
+    }
+    else if (appointments == null || appointments.Count == 0)
+    {
+        <div class="alert alert-info">No appointments found.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped">
+                <thead>
+                    <tr>
+                        <th>Client</th>
+                        <th>Provider</th>
+                        <th>Appointment Type</th>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var appointment in appointments)
+                    {
+                        <tr>
+                            <td>@appointment.ClientName</td>
+                            <td>@appointment.ProviderName</td>
+                            <td>@appointment.AppointmentType</td>
+                            <td>@appointment.AppointmentDate.ToString("MMM dd, yyyy")</td>
+                            <td>@appointment.StartTime - @appointment.EndTime</td>
+                            <td>@appointment.Status</td>
+                            <td>
+                                @if (appointment.Status == "Pending")
+{
+    <button class="btn btn-success btn-sm me-1"
+            @onclick="() => Approve(appointment.AppointmentId)">
+        Approve
+    </button>
+
+    <button class="btn btn-danger btn-sm"
+            @onclick="() => Reject(appointment.AppointmentId)">
+        Reject
+    </button>
+}
+else if (appointment.Status == "Approved")
+{
+    @if (appointment.AppointmentDate.Date <= DateTime.Today)
+    {
+        <button class="btn btn-primary btn-sm me-1"
+                @onclick="() => Complete(appointment.AppointmentId)">
+            Completed
+        </button>
+    }
+
+    @if (appointment.AppointmentDate.Date < DateTime.Today)
+    {
+        <button class="btn btn-warning btn-sm"
+                @onclick="() => MarkNoShow(appointment.AppointmentId)">
+            No-Show
+        </button>
+    }
+}
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<AdminAppointment> appointments = new();
+    private bool isLoading = true;
+    private string message = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthService.Role != "Admin")
+        {
+            AuthService.Logout();
+            NavigationToLogin();
+            return;
+        }
+
+        await LoadAppointments();
+    }
+
+    private async Task LoadAppointments()
+    {
+        isLoading = true;
+
+        try
+        {
+            appointments = await Http.GetFromJsonAsync<List<AdminAppointment>>(
+                "api/appointment/all") ?? new();
+        }
+        catch
+        {
+            message = "Unable to load appointments.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    private async Task Approve(int id)
+    {
+    await UpdateStatus(id, "approve");
+    }
+
+    private async Task Reject(int id)
+    {
+    await UpdateStatus(id, "reject");
+    }
+    private async Task Complete(int id)
+{
+    await UpdateStatus(id, "complete");
+}
+
+private async Task MarkNoShow(int id)
+{
+    await UpdateStatus(id, "no-show");
+}
+    private async Task UpdateStatus(int id, string action)
+    {
+        try
+        {
+            var response = await Http.PutAsync(
+                $"api/appointment/{id}/{action}", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                message = $"Appointment successfully {action}d.";
+                await LoadAppointments();
+            }
+            else
+            {
+                message = await response.Content.ReadAsStringAsync();
+            }
+        }
+        catch
+        {
+            message = "Unable to update appointment.";
+        }
+    }
+
+    private void Logout()
+    {
+        AuthService.Logout();
+        NavigationToLogin();
+    }
+
+    private void NavigationToLogin()
+    {
+        Navigation.NavigateTo("/login", true);
+    }
+
+    public class AdminAppointment
+    {
+        public int AppointmentId { get; set; }
+        public string ClientName { get; set; } = "";
+        public string ProviderName { get; set; } = "";
+        public string AppointmentType { get; set; } = "";
+        public DateTime AppointmentDate { get; set; }
+        public string StartTime { get; set; } = "";
+        public string EndTime { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+}

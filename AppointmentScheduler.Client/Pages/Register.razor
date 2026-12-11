@@ -1,0 +1,133 @@
+
+@page "/register"
+@using AppointmentScheduler.Client.Services
+@inject AuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Register - Appointment Scheduler</PageTitle>
+
+<div class="container d-flex justify-content-center align-items-center"
+     style="min-height: 85vh;">
+
+    <div class="card shadow p-4" style="width: 430px;">
+
+        <h2 class="text-center mb-2">Create Account</h2>
+        <p class="text-center text-muted mb-4">
+            Join our AI-Powered Appointment Scheduler
+        </p>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger">
+                @errorMessage
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(successMessage))
+        {
+            <div class="alert alert-success">
+                @successMessage
+            </div>
+        }
+
+        <EditForm Model="@registerModel" OnValidSubmit="HandleRegister">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label class="form-label">Full Name</label>
+                <InputText class="form-control"
+                           @bind-Value="registerModel.FullName"
+                           placeholder="Enter your full name" />
+                <ValidationMessage For="@(() => registerModel.FullName)" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Email Address</label>
+                <InputText class="form-control"
+                           @bind-Value="registerModel.Email"
+                           placeholder="Enter your email" />
+                <ValidationMessage For="@(() => registerModel.Email)" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Password</label>
+                <InputText type="password"
+                           class="form-control"
+                           @bind-Value="registerModel.Password"
+                           placeholder="At least 8 characters" />
+                <ValidationMessage For="@(() => registerModel.Password)" />
+            </div>
+
+            <button type="submit"
+                    class="btn btn-primary w-100"
+                    disabled="@isLoading">
+                @(isLoading ? "Creating Account..." : "Register")
+            </button>
+        </EditForm>
+
+        <hr />
+
+        <p class="text-center mb-0">
+            Already have an account?
+            <a href="/login">Login here</a>
+        </p>
+
+    </div>
+</div>
+
+@code {
+    private RegisterModel registerModel = new();
+    private string errorMessage = string.Empty;
+    private string successMessage = string.Empty;
+    private bool isLoading = false;
+
+    private async Task HandleRegister()
+    {
+        isLoading = true;
+        errorMessage = string.Empty;
+        successMessage = string.Empty;
+
+        try
+        {
+            var result = await AuthService.RegisterAsync(
+                registerModel.FullName,
+                registerModel.Email,
+                registerModel.Password
+            );
+
+            if (result == null)
+            {
+                successMessage = "Account created successfully! Redirecting to login...";
+                await Task.Delay(1500);
+                Navigation.NavigateTo("/login");
+            }
+            else
+            {
+                errorMessage = result;
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to connect to the API. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    public class RegisterModel
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.StringLength(100)]
+        public string FullName { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.MinLength(8)]
+        public string Password { get; set; } = string.Empty;
+    }
+}

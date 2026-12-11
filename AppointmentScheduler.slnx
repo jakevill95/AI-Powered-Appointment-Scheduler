@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AppointmentScheduler.API/AppointmentScheduler.API.csproj" />
+  <Project Path="AppointmentScheduler.Client/AppointmentScheduler.Client.csproj" />
+</Solution>
