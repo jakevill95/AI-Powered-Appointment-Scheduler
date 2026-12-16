@@ -187,3 +187,5 @@ The container exposes port `8080`.
 ## License
 
 This project was developed for academic purposes.
+
+JAKE VILLAREAL
